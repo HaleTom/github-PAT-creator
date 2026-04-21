@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.env
+.pat-expiry-warned/
+
+.agent/
+.claude/
+.codex/
+.forge/
+.gemini/
+.github/
+.opencode/
+.pi/
