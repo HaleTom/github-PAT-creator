@@ -16,7 +16,7 @@ def parse_args(argv=None):
     p = argparse.ArgumentParser(
         description="Create a fine-grained GitHub PAT scoped to a single fork repo",
     )
-    p.add_argument("repo", help="upstream-owner/repo to create a PAT for")
+    p.add_argument("repo", help="upstream-owner/repo or GitHub URL to create a PAT for")
     p.add_argument(
         "-x", "--expiry", type=int, default=365, metavar="DAYS",
         help="token expiration in days (default: 365)",
@@ -38,11 +38,24 @@ def parse_args(argv=None):
         help="skip token verification after creation",
     )
     args = p.parse_args(argv)
-    if "/" not in args.repo or args.repo.count("/") != 1:
-        p.error(f"repo must be in owner/name format, got: {args.repo}")
+    args.repo = _resolve_repo(args.repo, p)
     if args.expiry < 7 or args.expiry > 365:
         p.error(f"expiry must be between 7 and 365 days, got: {args.expiry}")
     return args
+
+
+def _resolve_repo(raw, parser):
+    if "/" not in raw:
+        parser.error(f"repo must be in owner/name format or a GitHub URL, got: {raw}")
+    if not raw.startswith("http://") and not raw.startswith("https://"):
+        if raw.count("/") != 1:
+            parser.error(f"repo must be in owner/name format, got: {raw}")
+        return raw
+    parsed = urllib.parse.urlparse(raw)
+    parts = [seg for seg in parsed.path.split("/") if seg]
+    if len(parts) < 2:
+        parser.error(f"cannot extract owner/repo from URL: {raw}")
+    return f"{parts[0]}/{parts[1]}"
 
 
 def _gh(*args):

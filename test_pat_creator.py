@@ -67,6 +67,42 @@ class TestParseArgs(unittest.TestCase):
         args = crp.parse_args(["my_org/my_repo"])
         self.assertEqual(args.repo, "my_org/my_repo")
 
+    def test_github_repo_url(self):
+        args = crp.parse_args(["https://github.com/owner/repo"])
+        self.assertEqual(args.repo, "owner/repo")
+
+    def test_github_pr_url(self):
+        args = crp.parse_args(["https://github.com/owner/repo/pull/998"])
+        self.assertEqual(args.repo, "owner/repo")
+
+    def test_github_issue_url(self):
+        args = crp.parse_args(["https://github.com/owner/repo/issues/123"])
+        self.assertEqual(args.repo, "owner/repo")
+
+    def test_github_url_with_fragment(self):
+        args = crp.parse_args(["https://github.com/abhigyanpatwari/GitNexus/pull/998#issuecomment-4293540781"])
+        self.assertEqual(args.repo, "abhigyanpatwari/GitNexus")
+
+    def test_github_commit_url(self):
+        args = crp.parse_args(["https://github.com/owner/repo/commit/abc123"])
+        self.assertEqual(args.repo, "owner/repo")
+
+    def test_http_url(self):
+        args = crp.parse_args(["http://github.com/owner/repo"])
+        self.assertEqual(args.repo, "owner/repo")
+
+    def test_github_url_trailing_slash(self):
+        args = crp.parse_args(["https://github.com/owner/repo/"])
+        self.assertEqual(args.repo, "owner/repo")
+
+    def test_invalid_url_no_repo(self):
+        with self.assertRaises(SystemExit):
+            crp.parse_args(["https://github.com/"])
+
+    def test_url_takes_precedence_over_owner_name_format(self):
+        args = crp.parse_args(["https://github.com/upstream/project/pull/1"])
+        self.assertEqual(args.repo, "upstream/project")
+
     def test_expiry_too_low(self):
         with self.assertRaises(SystemExit):
             crp.parse_args(["owner/repo", "-x", "6"])
