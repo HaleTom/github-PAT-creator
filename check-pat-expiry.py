@@ -18,7 +18,8 @@ def read_expires_from_env_file():
         for line in f:
             stripped = line.strip()
             if stripped.startswith("GH_TOKEN_EXPIRES="):
-                return stripped.split("=", 1)[1].strip()
+                val = stripped.split("=", 1)[1].strip()
+                return val if val else None
     return None
 
 
@@ -33,29 +34,30 @@ def already_warned_today():
 
 
 def mark_warned_today():
-    os.makedirs(GUARD_DIR, exist_ok=True)
-    with open(guard_path_for_project(), "w") as f:
+    guard = guard_path_for_project()
+    os.makedirs(os.path.dirname(guard), exist_ok=True)
+    with open(guard, "w") as f:
         f.write("")
 
 
 def main():
     expires_str = os.environ.get("GH_TOKEN_EXPIRES") or read_expires_from_env_file()
     if not expires_str:
-        sys.exit(0)
+        return
 
     try:
         expires = datetime.date.fromisoformat(expires_str)
     except ValueError:
-        sys.exit(0)
+        return
 
     today = datetime.date.today()
     remaining = (expires - today).days
 
     if remaining > WARN_DAYS:
-        sys.exit(0)
+        return
 
     if already_warned_today():
-        sys.exit(0)
+        return
 
     if remaining <= 0:
         print(f"⚠ GH_TOKEN EXPIRED on {expires_str}! Run create-repo-pat.py to renew.", file=sys.stderr)

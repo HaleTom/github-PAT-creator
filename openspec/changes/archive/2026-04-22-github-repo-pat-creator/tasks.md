@@ -6,6 +6,7 @@ Create `create-repo-pat.py` with:
 - Shebang `#!/usr/bin/env python3`
 - `argparse` setup with positional `repo` arg and all options: `-x/--expiry`, `-n/--dry-run`, `-f/--no-fork`, `-r/--no-remote`, `-v/--no-verify`, `-h/--help`
 - Default expiry = 365 days
+- Validate expiry range: 7–365 days (GitHub's supported range for fine-grained PATs)
 - Validate repo arg format (`owner/name` with exactly one `/`)
 - Print parsed config on `--dry-run` for debugging, then exit
 - Main function entry point with `if __name__ == "__main__"`
@@ -17,9 +18,9 @@ Create `create-repo-pat.py` with:
 Implement helper functions using `subprocess.run` to call `gh`:
 - `get_authenticated_user() → str` — calls `gh api /user`, returns login
 - `get_repo_id(owner, repo) → int` — calls `gh api /repos/{owner}/{repo}`, returns `.id`
-- `fork_repo(upstream_owner, repo) → tuple[str, str]` — calls `gh repo fork`, returns (fork_owner, fork_name); detects already-forked case
-- `check_gh_available() → bool` — verify `gh` is installed and authenticated
-- All helpers handle `subprocess.CalledProcessError` and surface meaningful error messages
+- `fork_repo(upstream_owner, repo) → None` — calls `gh repo fork`, prints result; detects already-forked case (case-insensitive "already exists" in output)
+- `check_gh_available() → None` — verify `gh` is installed and authenticated; exits with error message on failure
+- All helpers wrap subprocess errors as `RuntimeError`
 
 **Estimated effort**: 45 min
 
@@ -47,7 +48,7 @@ Implement:
 ## Task 5: Token verification
 
 Implement `verify_token(token) → bool`:
-- Call `gh api /user -H "Authorization: Bearer <token>"`
+- Call `gh api /user` with `GH_TOKEN` set in the subprocess environment (avoids token leaking via `/proc` cmdline)
 - If successful, print confirmation with username
 - If failed, warn but don't abort (propagation delay possible)
 - Skip entirely if `--no-verify`
@@ -57,9 +58,10 @@ Implement `verify_token(token) → bool`:
 ## Task 6: Configuration file writer
 
 Implement:
-- `write_dot_env(token, env_path)` — write/update `GH_TOKEN`, `GITHUB_TOKEN`, and `GH_TOKEN_EXPIRES` in `.env`; preserve other entries; create file if missing; `GH_TOKEN_EXPIRES` = today + expiry_days as ISO date
-- `ensure_mise_toml(mise_path)` — ensure `[env] _.file = ".env"` exists in `mise.toml`; don't duplicate if already present
+- `write_dot_env(token, env_path, expiry_date)` — write/update `GH_TOKEN`, `GITHUB_TOKEN`, and `GH_TOKEN_EXPIRES` in `.env`; preserve other entries; create file if missing; `expiry_date` passed as argument (ISO date string)
+- `ensure_mise_toml(mise_path)` — ensure `[env] _.file = ".env"` and `[hooks] cd = "check-pat-expiry"` exist in `mise.toml`; don't duplicate if already present
 - `ensure_gitignore(gitignore_path)` — ensure `.env` is in `.gitignore`; create file if missing; don't duplicate
+- `_read_env_file(path)` — helper to read `.env` lines; uses try/except FileNotFoundError to avoid TOCTOU race
 
 **Estimated effort**: 45 min
 
@@ -101,13 +103,25 @@ Create `check-pat-expiry.py`:
 - Read `GH_TOKEN_EXPIRES` from `.env` in CWD (or `GH_TOKEN_EXPIRES` env var if set)
 - Parse the ISO date, compare with today
 - If within 14 days (inclusive), print warning: `⚠ GH_TOKEN expires on {date} ({N} days remaining). Run create-repo-pat.py to renew.`
-- Once-per-day guard: check `~/.cache/pat-expiry-warned/{today}` — if exists, skip; else warn and create it
-- Exit 0 always
+- Once-per-day per-project guard: check `~/.cache/pat-expiry-warned/{project}-{today}` — if exists, skip; else warn and create it; project = basename of CWD
+- Returns silently (no `sys.exit`) for all non-warning paths
 - If `GH_TOKEN_EXPIRES` missing or unparseable, silently exit
+- If `GH_TOKEN_EXPIRES=` with empty value in `.env`, treat as missing (return None)
+- Auto-run via mise's native `[hooks] cd` feature (no shell profile hacking)
 
 **Estimated effort**: 20 min
 
-## Task 10: Manual testing
+## Task 10: Install script
+
+Create `install-check-pat-expiry.sh`:
+- Copies `check-pat-expiry.py` to `~/.local/bin/check-pat-expiry` (no `.py` extension)
+- Makes it executable
+- Checks if `~/.local/bin` is on PATH
+- No shell profile modifications needed (mise handles auto-run)
+
+**Estimated effort**: 10 min
+
+## Task 11: Manual testing
 
 Test the complete workflow:
 - Dry-run mode with a real repo

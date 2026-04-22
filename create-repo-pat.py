@@ -40,6 +40,8 @@ def parse_args(argv=None):
     args = p.parse_args(argv)
     if "/" not in args.repo or args.repo.count("/") != 1:
         p.error(f"repo must be in owner/name format, got: {args.repo}")
+    if args.expiry < 7 or args.expiry > 365:
+        p.error(f"expiry must be between 7 and 365 days, got: {args.expiry}")
     return args
 
 
@@ -127,9 +129,10 @@ def get_token_from_user():
 
 def verify_token(token):
     try:
+        env = {**os.environ, "GH_TOKEN": token}
         r = subprocess.run(
-            ["gh", "api", "/user", "-H", f"Authorization: Bearer {token}"],
-            capture_output=True, text=True,
+            ["gh", "api", "/user"],
+            capture_output=True, text=True, env=env,
         )
         if r.returncode == 0:
             data = json.loads(r.stdout)
@@ -145,9 +148,11 @@ def verify_token(token):
 
 def _read_env_file(path):
     lines = []
-    if os.path.exists(path):
+    try:
         with open(path) as f:
             lines = f.read().splitlines()
+    except FileNotFoundError:
+        pass
     return lines
 
 
@@ -182,12 +187,16 @@ def ensure_mise_toml(mise_path):
     if os.path.exists(mise_path):
         with open(mise_path) as f:
             content = f.read()
-    if '_.file = ".env"' in content:
+    additions = []
+    if '_.file = ".env"' not in content:
+        additions.append('[env]\n_.file = ".env"\n')
+    if 'cd = "check-pat-expiry"' not in content:
+        additions.append('[hooks]\ncd = "check-pat-expiry"\n')
+    if not additions:
         return
-    entry = '[env]\n_.file = ".env"\n'
     if content and not content.endswith("\n"):
         content += "\n"
-    content += entry
+    content += "".join(additions)
     with open(mise_path, "w") as f:
         f.write(content)
     print(f"Updated {mise_path}")

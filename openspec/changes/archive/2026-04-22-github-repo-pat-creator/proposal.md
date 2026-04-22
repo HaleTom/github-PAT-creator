@@ -18,7 +18,8 @@ A single-file Python script (`create-repo-pat.py`) that automates the entire wor
 6. Write `GH_TOKEN` and `GITHUB_TOKEN` to `.env`, ensure `mise.toml` and `.gitignore` are set up
 7. Optionally configure the git remote with the embedded token for HTTPS push
 8. Record the token expiry date in `.env` for tracking
-9. A companion script (`check-pat-expiry.py`) warns once per day when the token is within 14 days of expiry
+9. A companion script (`check-pat-expiry.py`) warns once per day per project when the token is within 14 days of expiry
+10. Auto-run via mise's native `[hooks] cd` feature; install script copies `check-pat-expiry` to `~/.local/bin`
 
 No pip dependencies — stdlib only. Uses `gh` CLI for API calls.
 

@@ -76,7 +76,7 @@ All values are URL-encoded. The `name` and `description` include repo context fo
 ### 7. Verify token
 
 - If `--no-verify` is set, skip
-- `gh api /user -H "Authorization: Bearer <token>"` — should return user info
+- `gh api /user` with `GH_TOKEN` env var set in subprocess environment — avoids token leaking via `/proc` cmdline
 - If it fails, warn but continue (token may have propagation delay)
 
 ### 8. Write configuration files
@@ -92,9 +92,12 @@ GH_TOKEN_EXPIRES=2027-04-22
 ```toml
 [env]
 _.file = ".env"
+
+[hooks]
+cd = "check-pat-expiry"
 ```
 
-Only write/append — don't overwrite existing entries. If `GH_TOKEN` already exists in `.env`, update it. If `mise.toml` already has `[env] _.file = ".env"`, skip.
+Only write/append — don't overwrite existing entries. If `GH_TOKEN` already exists in `.env`, update it. If `mise.toml` already has an entry, skip it. The `[hooks] cd = "check-pat-expiry"` entry enables automatic expiry checking whenever you `cd` into the project (requires `mise activate`).
 
 **`.gitignore`**: ensure `.env` is listed. Create file if needed, append if not present.
 
@@ -129,23 +132,26 @@ GH_TOKEN_EXPIRES=2027-04-22
 
 ### Warning Mechanism
 
-A companion script `check-pat-expiry.py` is designed to be called from shell startup (`.bashrc`, `.zshrc`) or `mise` tasks:
+A companion script `check-pat-expiry.py` is designed to be called automatically:
 
-- Reads `GH_TOKEN_EXPIRES` from `.env`
+- Reads `GH_TOKEN_EXPIRES` from env var, falling back to `.env` file
+- Empty `GH_TOKEN_EXPIRES=` values (no date after `=`) are treated as missing
 - If the date is within 14 days of today (inclusive), prints a warning to stderr
-- Uses a once-per-day guard file: `~/.cache/pat-expiry-warned/<date>`
+- Uses a once-per-day per-project guard file: `~/.cache/pat-expiry-warned/<project>-<date>`
   - If the guard file exists for today, skip the warning (already warned today)
   - If not, print the warning and create the guard file
-- Exit 0 always (never blocks shell startup)
+- Returns silently for all non-warning paths (never blocks shell startup)
 - If `GH_TOKEN_EXPIRES` is missing or unparseable, silently skip
 
-Integration with `mise.toml`:
+Integration with `mise.toml` via native hooks (no shell profile changes):
 ```toml
-[tasks.check-pat]
-run = "python3 check-pat-expiry.py"
+[hooks]
+cd = "check-pat-expiry"
 ```
 
-The script can also be run standalone: `python3 check-pat-expiry.py`
+### Installation
+
+`install-check-pat-expiry.sh` copies the script to `~/.local/bin/check-pat-expiry` (no `.py` extension) so it's on PATH. The `[hooks] cd` entry in `mise.toml` calls it by name.
 
 ## Environment Variables
 
