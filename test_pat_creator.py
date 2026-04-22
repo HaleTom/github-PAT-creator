@@ -6,16 +6,13 @@ filesystem operations so tests run without network access or real repos.
 """
 
 import datetime
+import importlib
 import io
-import json
 import os
-import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import MagicMock, patch, call
-
-import importlib
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, os.path.dirname(__file__))
 
@@ -80,7 +77,9 @@ class TestParseArgs(unittest.TestCase):
         self.assertEqual(args.repo, "owner/repo")
 
     def test_github_url_with_fragment(self):
-        args = crp.parse_args(["https://github.com/abhigyanpatwari/GitNexus/pull/998#issuecomment-4293540781"])
+        args = crp.parse_args(
+            ["https://github.com/abhigyanpatwari/GitNexus/pull/998#issuecomment-4293540781"]
+        )
         self.assertEqual(args.repo, "abhigyanpatwari/GitNexus")
 
     def test_github_commit_url(self):
@@ -127,7 +126,10 @@ class TestGhHelper(unittest.TestCase):
         result = crp._gh("api", "/user")
         self.assertEqual(result, "output")
         mock_run.assert_called_once_with(
-            ["gh", "api", "/user"], capture_output=True, text=True,
+            ["gh", "api", "/user"],
+            capture_output=True,
+            text=True,
+            check=False,
         )
 
     @patch("subprocess.run")
@@ -140,7 +142,8 @@ class TestGhHelper(unittest.TestCase):
     @patch("subprocess.run")
     def test_gh_api_parses_json(self, mock_run):
         mock_run.return_value = MagicMock(
-            returncode=0, stdout='{"login": "testuser", "id": 42}\n',
+            returncode=0,
+            stdout='{"login": "testuser", "id": 42}\n',
         )
         result = crp._gh_api("/user")
         self.assertEqual(result, {"login": "testuser", "id": 42})
@@ -215,11 +218,21 @@ class TestBuildPatUrl(unittest.TestCase):
         parsed = dict(pair.split("=", 1) for pair in url.split("?", 1)[1].split("&"))
         self.assertIn("repo-pat", parsed.get("name", ""))
         self.assertEqual(parsed["expiration"], "90")
-        self.assertIn("12345", parsed.get("repository_ids%5B%5D", parsed.get("repository_ids[]", "")))
+        self.assertIn(
+            "12345",
+            parsed.get("repository_ids%5B%5D", parsed.get("repository_ids[]", "")),
+        )
 
     def test_all_permissions_present(self):
         url = crp.build_pat_url("alice", "repo", 12345, "upstream", 365)
-        for perm in ["contents", "pull_requests", "issues", "workflows", "discussions", "commit_statuses"]:
+        for perm in [
+            "contents",
+            "pull_requests",
+            "issues",
+            "workflows",
+            "discussions",
+            "commit_statuses",
+        ]:
             self.assertIn(perm, url, f"Missing permission: {perm}")
 
     def test_commit_statuses_is_read(self):
@@ -230,7 +243,11 @@ class TestBuildPatUrl(unittest.TestCase):
     def test_write_permissions(self):
         url = crp.build_pat_url("alice", "repo", 12345, "upstream", 365)
         for perm in ["contents", "pull_requests", "issues", "workflows", "discussions"]:
-            self.assertIn(f"repository_permissions%5B{perm}%5D=write", url, f"{perm} not set to write")
+            self.assertIn(
+                f"repository_permissions%5B{perm}%5D=write",
+                url,
+                f"{perm} not set to write",
+            )
 
     def test_name_includes_fork_owner(self):
         url = crp.build_pat_url("alice", "repo", 12345, "upstream", 365)
@@ -286,7 +303,8 @@ class TestVerifyToken(unittest.TestCase):
     @patch("sys.stdout", new_callable=io.StringIO)
     def test_valid_token(self, mock_out, mock_run):
         mock_run.return_value = MagicMock(
-            returncode=0, stdout='{"login": "alice"}',
+            returncode=0,
+            stdout='{"login": "alice"}',
         )
         result = crp.verify_token("valid_token")
         self.assertTrue(result)
@@ -319,6 +337,7 @@ class TestWriteDotEnv(unittest.TestCase):
 
     def tearDown(self):
         import shutil
+
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def test_creates_new_file(self):
@@ -409,20 +428,21 @@ class TestEnsureMiseToml(unittest.TestCase):
 
     def tearDown(self):
         import shutil
+
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def test_creates_new_file(self):
         crp.ensure_mise_toml(self.mise_path)
         with open(self.mise_path) as f:
             content = f.read()
-        self.assertIn('[env]', content)
+        self.assertIn("[env]", content)
         self.assertIn('_.file = ".env"', content)
 
     def test_adds_hooks_entry(self):
         crp.ensure_mise_toml(self.mise_path)
         with open(self.mise_path) as f:
             content = f.read()
-        self.assertIn('[hooks]', content)
+        self.assertIn("[hooks]", content)
         self.assertIn('cd = "check-pat-expiry"', content)
 
     def test_appends_both_to_existing(self):
@@ -471,6 +491,7 @@ class TestEnsureGitignore(unittest.TestCase):
 
     def tearDown(self):
         import shutil
+
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def test_creates_new_file(self):
@@ -503,7 +524,7 @@ class TestEnsureGitignore(unittest.TestCase):
         crp.ensure_gitignore(self.gi_path)
         with open(self.gi_path) as f:
             lines = f.read().splitlines()
-        env_count = sum(1 for l in lines if l.strip() == ".env")
+        env_count = sum(1 for line in lines if line.strip() == ".env")
         self.assertEqual(env_count, 1)
 
     def test_appends_with_newline_separation(self):
@@ -512,7 +533,7 @@ class TestEnsureGitignore(unittest.TestCase):
         crp.ensure_gitignore(self.gi_path)
         with open(self.gi_path) as f:
             content = f.read()
-        self.assertTrue(content.startswith("*.pyc\n") or content.startswith("*.pyc"))
+        self.assertTrue(content.startswith(("*.pyc\n", "*.pyc")))
 
 
 class TestConfigureGitRemote(unittest.TestCase):
@@ -551,8 +572,16 @@ class TestConfigureGitRemote(unittest.TestCase):
         self.assertIn("Updated origin", mock_out.getvalue())
         set_url_call = mock_run.call_args_list[1]
         cmd = set_url_call[0][0]
-        self.assertEqual(cmd, ["git", "remote", "set-url", "origin",
-                                "https://x-access-token:tok@github.com/alice/repo.git"])
+        self.assertEqual(
+            cmd,
+            [
+                "git",
+                "remote",
+                "set-url",
+                "origin",
+                "https://x-access-token:tok@github.com/alice/repo.git",
+            ],
+        )
 
     @patch("subprocess.run", side_effect=FileNotFoundError)
     @patch("os.path.isdir", return_value=True)
@@ -576,9 +605,22 @@ class TestMainIntegration(unittest.TestCase):
     @patch.object(crp, "get_authenticated_user", return_value="alice")
     @patch.object(crp, "check_gh_available")
     @patch("sys.stdout", new_callable=io.StringIO)
-    def test_full_workflow(self, mock_out, mock_check, mock_user, mock_fork,
-                           mock_id, mock_url, mock_browser, mock_token,
-                           mock_verify, mock_env, mock_mise, mock_gi, mock_remote):
+    def test_full_workflow(
+        self,
+        mock_out,
+        mock_check,
+        mock_user,
+        mock_fork,
+        mock_id,
+        mock_url,
+        mock_browser,
+        mock_token,
+        mock_verify,
+        mock_env,
+        mock_mise,
+        mock_gi,
+        mock_remote,
+    ):
         with patch("sys.argv", ["create-repo-pat.py", "upstream/myrepo"]):
             crp.main()
         mock_fork.assert_called_once_with("upstream", "myrepo")
@@ -595,8 +637,9 @@ class TestMainIntegration(unittest.TestCase):
     @patch.object(crp, "get_repo_id", return_value=99999)
     @patch.object(crp, "build_pat_url", return_value="https://example.com")
     @patch("sys.stdout", new_callable=io.StringIO)
-    def test_dry_run_exits_early(self, mock_out, mock_url, mock_id,
-                                  mock_fork, mock_user, mock_check):
+    def test_dry_run_exits_early(
+        self, mock_out, mock_url, mock_id, mock_fork, mock_user, mock_check
+    ):
         with patch("sys.argv", ["create-repo-pat.py", "upstream/myrepo", "-n"]):
             with self.assertRaises(SystemExit) as ctx:
                 crp.main()
@@ -614,13 +657,26 @@ class TestMainIntegration(unittest.TestCase):
     @patch.object(crp, "get_repo_id", return_value=1)
     @patch.object(crp, "get_authenticated_user", return_value="alice")
     @patch.object(crp, "check_gh_available")
-    def test_no_verify_skips_verification(self, mock_check, mock_user, mock_id,
-                                          mock_url, mock_browser, mock_token,
-                                          mock_fork, mock_env, mock_mise, mock_gi, mock_remote):
-        with patch.object(crp, "verify_token") as mock_verify:
-            with patch("sys.argv", ["create-repo-pat.py", "upstream/repo", "-v"]):
-                crp.main()
-                mock_verify.assert_not_called()
+    def test_no_verify_skips_verification(
+        self,
+        mock_check,
+        mock_user,
+        mock_id,
+        mock_url,
+        mock_browser,
+        mock_token,
+        mock_fork,
+        mock_env,
+        mock_mise,
+        mock_gi,
+        mock_remote,
+    ):
+        with (
+            patch.object(crp, "verify_token") as mock_verify,
+            patch("sys.argv", ["create-repo-pat.py", "upstream/repo", "-v"]),
+        ):
+            crp.main()
+            mock_verify.assert_not_called()
 
     @patch.object(crp, "configure_git_remote")
     @patch.object(crp, "ensure_gitignore")
@@ -634,10 +690,21 @@ class TestMainIntegration(unittest.TestCase):
     @patch.object(crp, "get_repo_id", return_value=1)
     @patch.object(crp, "get_authenticated_user", return_value="alice")
     @patch.object(crp, "check_gh_available")
-    def test_no_remote_skips_remote_config(self, mock_check, mock_user, mock_id,
-                                           mock_url, mock_browser, mock_token,
-                                           mock_fork, mock_verify, mock_env, mock_mise,
-                                           mock_gi, mock_remote):
+    def test_no_remote_skips_remote_config(
+        self,
+        mock_check,
+        mock_user,
+        mock_id,
+        mock_url,
+        mock_browser,
+        mock_token,
+        mock_fork,
+        mock_verify,
+        mock_env,
+        mock_mise,
+        mock_gi,
+        mock_remote,
+    ):
         with patch("sys.argv", ["create-repo-pat.py", "upstream/repo", "-r"]):
             crp.main()
             mock_remote.assert_not_called()
@@ -646,14 +713,17 @@ class TestMainIntegration(unittest.TestCase):
     @patch.object(crp, "get_authenticated_user", return_value="alice")
     @patch.object(crp, "check_gh_available")
     def test_no_fork_skips_fork(self, mock_check, mock_user, mock_id):
-        with patch.object(crp, "fork_repo") as mock_fork:
-            with patch("sys.argv", ["create-repo-pat.py", "upstream/repo", "-f", "-n"]):
-                with self.assertRaises(SystemExit):
-                    crp.main()
-                mock_fork.assert_not_called()
+        with (
+            patch.object(crp, "fork_repo") as mock_fork,
+            patch("sys.argv", ["create-repo-pat.py", "upstream/repo", "-f", "-n"]),
+            self.assertRaises(SystemExit),
+        ):
+            crp.main()
+            mock_fork.assert_not_called()
 
 
 # ─── check-pat-expiry.py tests ───
+
 
 class TestReadExpiresFromEnvFile(unittest.TestCase):
     def setUp(self):
@@ -664,6 +734,7 @@ class TestReadExpiresFromEnvFile(unittest.TestCase):
     def tearDown(self):
         os.chdir(self.orig_cwd)
         import shutil
+
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def test_reads_from_env_file(self):
@@ -724,10 +795,15 @@ class TestAlreadyWarnedToday(unittest.TestCase):
 
     def tearDown(self):
         import shutil
+
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def test_no_guard_file(self):
-        with patch.object(cpe, "guard_path_for_project", return_value=os.path.join(self.tmpdir, "guard")):
+        with patch.object(
+            cpe,
+            "guard_path_for_project",
+            return_value=os.path.join(self.tmpdir, "guard"),
+        ):
             self.assertFalse(cpe.already_warned_today())
 
     def test_guard_file_exists(self):
@@ -745,6 +821,7 @@ class TestMarkWarnedToday(unittest.TestCase):
 
     def tearDown(self):
         import shutil
+
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def test_creates_guard_file(self):
@@ -768,7 +845,9 @@ class TestCheckPatExpiryMain(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp()
         self.orig_cwd = os.getcwd()
-        self._guard_dir_patch = patch.object(cpe, "_guard_dir", return_value=os.path.join(self.tmpdir, "guard"))
+        self._guard_dir_patch = patch.object(
+            cpe, "_guard_dir", return_value=os.path.join(self.tmpdir, "guard")
+        )
         self._guard_dir_patch.start()
         os.chdir(self.tmpdir)
 
@@ -776,6 +855,7 @@ class TestCheckPatExpiryMain(unittest.TestCase):
         self._guard_dir_patch.stop()
         os.chdir(self.orig_cwd)
         import shutil
+
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def test_no_expires_env_returns_0(self):
@@ -815,9 +895,11 @@ class TestCheckPatExpiryMain(unittest.TestCase):
         with patch.dict(os.environ, {"GH_TOKEN_EXPIRES": soon}):
             first = cpe.main()
             self.assertEqual(first, 0)
-        with patch.dict(os.environ, {"GH_TOKEN_EXPIRES": soon}):
-            with patch("sys.stderr", new_callable=io.StringIO) as mock_err:
-                second = cpe.main()
+        with (
+            patch.dict(os.environ, {"GH_TOKEN_EXPIRES": soon}),
+            patch("sys.stderr", new_callable=io.StringIO) as mock_err,
+        ):
+            second = cpe.main()
         self.assertEqual(second, 0)
         self.assertEqual(mock_err.getvalue(), "")
 
@@ -860,9 +942,11 @@ class TestCheckPatExpiryMain(unittest.TestCase):
             self.assertEqual(cpe.main(), 0)
 
         os.chdir(dir_b)
-        with patch.dict(os.environ, {"GH_TOKEN_EXPIRES": soon}):
-            with patch("sys.stderr", new_callable=io.StringIO) as mock_err:
-                self.assertEqual(cpe.main(), 0)
+        with (
+            patch.dict(os.environ, {"GH_TOKEN_EXPIRES": soon}),
+            patch("sys.stderr", new_callable=io.StringIO) as mock_err,
+        ):
+            self.assertEqual(cpe.main(), 0)
         self.assertIn("expires on", mock_err.getvalue())
 
     @patch("sys.stderr", new_callable=io.StringIO)
@@ -906,9 +990,11 @@ class TestCheckPatExpiryMain(unittest.TestCase):
         soon = (datetime.date.today() + datetime.timedelta(days=5)).isoformat()
         with open(os.path.join(self.tmpdir, ".env"), "w") as f:
             f.write(f"GH_TOKEN_EXPIRES={soon}\n")
-        with patch.dict(os.environ, {"GH_TOKEN_EXPIRES": ""}, clear=False):
-            with patch("sys.stderr", new_callable=io.StringIO) as mock_err:
-                self.assertEqual(cpe.main(), 0)
+        with (
+            patch.dict(os.environ, {"GH_TOKEN_EXPIRES": ""}, clear=False),
+            patch("sys.stderr", new_callable=io.StringIO) as mock_err,
+        ):
+            self.assertEqual(cpe.main(), 0)
         self.assertIn("expires on", mock_err.getvalue())
 
 

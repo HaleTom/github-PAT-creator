@@ -1,0 +1,9 @@
+line-length = 100
+
+[lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "C4", "RUF", "S", "PIE", "PLW"]
+ignore = ["S603", "S607", "PLR2004"]
+
+[lint.per-file-ignores]
+"check-pat-expiry.py" = ["N999"]
+"test_pat_creator.py" = ["ARG002", "PLR0913", "PLC0415"]

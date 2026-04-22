@@ -5,7 +5,6 @@ import argparse
 import datetime
 import json
 import os
-import re
 import subprocess
 import sys
 import urllib.parse
@@ -13,28 +12,41 @@ import webbrowser
 
 
 def parse_args(argv=None):
+    """Parse and validate command-line arguments."""
     p = argparse.ArgumentParser(
         description="Create a fine-grained GitHub PAT scoped to a single fork repo",
     )
     p.add_argument("repo", help="upstream-owner/repo or GitHub URL to create a PAT for")
     p.add_argument(
-        "-x", "--expiry", type=int, default=365, metavar="DAYS",
+        "-x",
+        "--expiry",
+        type=int,
+        default=365,
+        metavar="DAYS",
         help="token expiration in days (default: 365)",
     )
     p.add_argument(
-        "-n", "--dry-run", action="store_true",
+        "-n",
+        "--dry-run",
+        action="store_true",
         help="print the PAT creation URL without opening browser",
     )
     p.add_argument(
-        "-f", "--no-fork", action="store_true",
+        "-f",
+        "--no-fork",
+        action="store_true",
         help="skip forking — assume fork already exists",
     )
     p.add_argument(
-        "-r", "--no-remote", action="store_true",
+        "-r",
+        "--no-remote",
+        action="store_true",
         help="skip git remote configuration",
     )
     p.add_argument(
-        "-v", "--no-verify", action="store_true",
+        "-v",
+        "--no-verify",
+        action="store_true",
         help="skip token verification after creation",
     )
     args = p.parse_args(argv)
@@ -61,7 +73,9 @@ def _resolve_repo(raw, parser):
 def _gh(*args):
     r = subprocess.run(
         ["gh", *args],
-        capture_output=True, text=True,
+        capture_output=True,
+        text=True,
+        check=False,
     )
     if r.returncode != 0:
         raise RuntimeError(f"gh {' '.join(args)} failed:\n{r.stderr.strip()}")
@@ -74,10 +88,14 @@ def _gh_api(endpoint):
 
 
 def check_gh_available():
+    """Verify gh CLI is installed and authenticated."""
     try:
         _gh("api", "/user")
     except FileNotFoundError:
-        print("Error: 'gh' CLI not found. Install it from https://cli.github.com/", file=sys.stderr)
+        print(
+            "Error: 'gh' CLI not found. Install it from https://cli.github.com/",
+            file=sys.stderr,
+        )
         sys.exit(1)
     except RuntimeError:
         print("Error: 'gh' not authenticated. Run: gh auth login", file=sys.stderr)
@@ -85,11 +103,13 @@ def check_gh_available():
 
 
 def get_authenticated_user():
+    """Return the login name of the authenticated GitHub user."""
     data = _gh_api("/user")
     return data["login"]
 
 
 def fork_repo(upstream_owner, repo):
+    """Fork an upstream repo, handling the already-exists case gracefully."""
     out = _gh("repo", "fork", f"{upstream_owner}/{repo}", "--clone=false")
     if "already exists" in out.lower():
         print(f"Fork of {upstream_owner}/{repo} already exists")
@@ -98,11 +118,13 @@ def fork_repo(upstream_owner, repo):
 
 
 def get_repo_id(owner, repo):
+    """Look up the numeric repository ID via the GitHub API."""
     data = _gh_api(f"/repos/{owner}/{repo}")
     return data["id"]
 
 
 def build_pat_url(fork_owner, repo_name, repo_id, upstream_owner, expiry_days):
+    """Build the fine-grained PAT creation URL with permissions pre-filled."""
     params = {
         "name": f"repo-pat:{fork_owner}/{repo_name}",
         "description": f"Fine-grained PAT for {upstream_owner}/{repo_name} contributions",
@@ -120,6 +142,7 @@ def build_pat_url(fork_owner, repo_name, repo_id, upstream_owner, expiry_days):
 
 
 def open_in_browser(url):
+    """Open a URL in the user's default browser."""
     if webbrowser.open(url):
         print("Opened browser for token creation.")
     else:
@@ -127,7 +150,8 @@ def open_in_browser(url):
 
 
 def get_token_from_user():
-    for attempt in range(2):
+    """Prompt the user to paste the generated token."""
+    for _attempt in range(2):
         try:
             token = input("Paste the generated token: ").strip()
         except (EOFError, KeyboardInterrupt):
@@ -141,28 +165,35 @@ def get_token_from_user():
 
 
 def verify_token(token):
+    """Verify the token works by calling the GitHub API with it."""
     try:
         env = {**os.environ, "GH_TOKEN": token}
         r = subprocess.run(
             ["gh", "api", "/user"],
-            capture_output=True, text=True, env=env,
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
         )
         if r.returncode == 0:
             data = json.loads(r.stdout)
             print(f"Token verified — authenticated as {data.get('login', 'unknown')}")
             return True
-        else:
-            print("Warning: token verification failed (may need a moment to propagate).", file=sys.stderr)
-            return False
-    except Exception:
+        print(
+            "Warning: token verification failed (may need a moment to propagate).",
+            file=sys.stderr,
+        )
+        return False
+    except (OSError, json.JSONDecodeError):
         print("Warning: token verification failed.", file=sys.stderr)
         return False
 
 
 def _read_env_file(path):
+    """Read lines from an env file, returning empty list if not found."""
     lines = []
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             lines = f.read().splitlines()
     except FileNotFoundError:
         pass
@@ -170,6 +201,7 @@ def _read_env_file(path):
 
 
 def write_dot_env(token, env_path, expiry_date):
+    """Write/update GH_TOKEN, GITHUB_TOKEN, and GH_TOKEN_EXPIRES in a .env file."""
     lines = _read_env_file(env_path)
     keys_to_set = {
         "GH_TOKEN": token,
@@ -187,18 +219,19 @@ def write_dot_env(token, env_path, expiry_date):
                 set_keys.add(key)
                 continue
         new_lines.append(line)
-    for key in keys_to_set:
+    for key, value in keys_to_set.items():
         if key not in set_keys:
-            new_lines.append(f"{key}={keys_to_set[key]}")
-    with open(env_path, "w") as f:
+            new_lines.append(f"{key}={value}")
+    with open(env_path, "w", encoding="utf-8") as f:
         f.write("\n".join(new_lines) + "\n")
     print(f"Written {env_path}")
 
 
 def ensure_mise_toml(mise_path):
+    """Ensure mise.toml has [env] _.file and [hooks] cd entries."""
     content = ""
     if os.path.exists(mise_path):
-        with open(mise_path) as f:
+        with open(mise_path, encoding="utf-8") as f:
             content = f.read()
     additions = []
     if '_.file = ".env"' not in content:
@@ -210,19 +243,20 @@ def ensure_mise_toml(mise_path):
     if content and not content.endswith("\n"):
         content += "\n"
     content += "".join(additions)
-    with open(mise_path, "w") as f:
+    with open(mise_path, "w", encoding="utf-8") as f:
         f.write(content)
     print(f"Updated {mise_path}")
 
 
 def ensure_gitignore(gitignore_path):
+    """Ensure .env is listed in the .gitignore file."""
     lines = []
     if os.path.exists(gitignore_path):
-        with open(gitignore_path) as f:
+        with open(gitignore_path, encoding="utf-8") as f:
             lines = f.read().splitlines()
     if any(line.strip() == ".env" for line in lines):
         return
-    with open(gitignore_path, "a") as f:
+    with open(gitignore_path, "a", encoding="utf-8") as f:
         if lines and lines[-1] != "":
             f.write("\n")
         f.write(".env\n")
@@ -230,13 +264,16 @@ def ensure_gitignore(gitignore_path):
 
 
 def configure_git_remote(fork_owner, repo_name, token):
+    """Configure git origin remote URL with the PAT for HTTPS repos."""
     if not os.path.isdir(".git"):
         print("Not a git repo — skipping remote configuration.")
         return
     try:
         r = subprocess.run(
             ["git", "remote", "get-url", "origin"],
-            capture_output=True, text=True,
+            capture_output=True,
+            text=True,
+            check=False,
         )
         if r.returncode != 0:
             print("No 'origin' remote found — skipping remote configuration.")
@@ -250,10 +287,11 @@ def configure_git_remote(fork_owner, repo_name, token):
         return
     new_url = f"https://x-access-token:{token}@github.com/{fork_owner}/{repo_name}.git"
     subprocess.run(["git", "remote", "set-url", "origin", new_url], check=True)
-    print(f"Updated origin remote URL with token.")
+    print("Updated origin remote URL with token.")
 
 
 def main():
+    """Orchestrate the PAT creation workflow."""
     args = parse_args()
     check_gh_available()
 
