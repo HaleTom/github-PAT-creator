@@ -7,7 +7,13 @@ import sys
 
 
 WARN_DAYS = 14
-GUARD_DIR = os.path.join(os.path.expanduser("~"), ".cache", "pat-expiry-warned")
+
+
+def _guard_dir():
+    return os.path.join(
+        os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")),
+        "pat-expiry-warned",
+    )
 
 
 def read_expires_from_env_file():
@@ -23,18 +29,19 @@ def read_expires_from_env_file():
     return None
 
 
-def guard_path_for_project():
+def guard_path_for_project(guard_dir=None):
     project = os.path.basename(os.getcwd())
     today = datetime.date.today().isoformat()
-    return os.path.join(GUARD_DIR, f"{project}-{today}")
+    base = guard_dir if guard_dir is not None else _guard_dir()
+    return os.path.join(base, f"{project}-{today}")
 
 
-def already_warned_today():
-    return os.path.isfile(guard_path_for_project())
+def already_warned_today(guard_dir=None):
+    return os.path.isfile(guard_path_for_project(guard_dir))
 
 
-def mark_warned_today():
-    guard = guard_path_for_project()
+def mark_warned_today(guard_dir=None):
+    guard = guard_path_for_project(guard_dir)
     os.makedirs(os.path.dirname(guard), exist_ok=True)
     with open(guard, "w") as f:
         f.write("")
@@ -43,29 +50,31 @@ def mark_warned_today():
 def main():
     expires_str = os.environ.get("GH_TOKEN_EXPIRES") or read_expires_from_env_file()
     if not expires_str:
-        return
+        return 0
 
     try:
         expires = datetime.date.fromisoformat(expires_str)
     except ValueError:
-        return
+        return 2
 
     today = datetime.date.today()
     remaining = (expires - today).days
 
     if remaining > WARN_DAYS:
-        return
+        return 0
 
     if already_warned_today():
-        return
+        return 0
 
     if remaining <= 0:
         print(f"⚠ GH_TOKEN EXPIRED on {expires_str}! Run create-repo-pat.py to renew.", file=sys.stderr)
+        mark_warned_today()
+        return 1
     else:
         print(f"⚠ GH_TOKEN expires on {expires_str} ({remaining} day{'s' if remaining != 1 else ''} remaining). Run create-repo-pat.py to renew.", file=sys.stderr)
-
-    mark_warned_today()
+        mark_warned_today()
+        return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

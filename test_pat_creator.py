@@ -671,6 +671,16 @@ class TestGuardPathForProject(unittest.TestCase):
             path = cpe.guard_path_for_project()
             self.assertIn(today, path)
 
+    def test_custom_guard_dir(self):
+        with patch("os.getcwd", return_value="/home/user/myproject"):
+            path = cpe.guard_path_for_project(guard_dir="/custom/cache")
+            self.assertTrue(path.startswith("/custom/cache/"))
+
+    def test_xdg_cache_home_override(self):
+        with patch.dict(os.environ, {"XDG_CACHE_HOME": "/xdg/cache"}):
+            expected = os.path.join("/xdg/cache", "pat-expiry-warned")
+            self.assertEqual(cpe._guard_dir(), expected)
+
 
 class TestAlreadyWarnedToday(unittest.TestCase):
     def setUp(self):
@@ -715,86 +725,93 @@ class TestMarkWarnedToday(unittest.TestCase):
 
 def _run_cpe_main_with_env(env_dict):
     with patch.dict(os.environ, env_dict, clear=False):
-        cpe.main()
+        return cpe.main()
 
 
 class TestCheckPatExpiryMain(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp()
         self.orig_cwd = os.getcwd()
-        self.orig_guard_dir = cpe.GUARD_DIR
-        cpe.GUARD_DIR = os.path.join(self.tmpdir, "guard")
+        self._guard_dir_patch = patch.object(cpe, "_guard_dir", return_value=os.path.join(self.tmpdir, "guard"))
+        self._guard_dir_patch.start()
         os.chdir(self.tmpdir)
 
     def tearDown(self):
+        self._guard_dir_patch.stop()
         os.chdir(self.orig_cwd)
-        cpe.GUARD_DIR = self.orig_guard_dir
         import shutil
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
-    def test_no_expires_env_exits_silently(self):
+    def test_no_expires_env_returns_0(self):
         with patch.dict(os.environ, {}, clear=True):
-            cpe.main()
+            self.assertEqual(cpe.main(), 0)
 
-    def test_expires_far_away_silent(self):
+    def test_expires_far_away_returns_0(self):
         with patch.dict(os.environ, {"GH_TOKEN_EXPIRES": "2099-12-31"}):
-            cpe.main()
+            self.assertEqual(cpe.main(), 0)
 
     @patch("sys.stderr", new_callable=io.StringIO)
-    def test_expires_soon_warns(self, mock_err):
+    def test_expires_soon_warns_returns_0(self, mock_err):
         soon = (datetime.date.today() + datetime.timedelta(days=5)).isoformat()
         with patch.dict(os.environ, {"GH_TOKEN_EXPIRES": soon}):
-            cpe.main()
+            result = cpe.main()
+        self.assertEqual(result, 0)
         self.assertIn("expires on", mock_err.getvalue())
         self.assertIn("5 day", mock_err.getvalue())
 
     @patch("sys.stderr", new_callable=io.StringIO)
-    def test_expires_today_warns(self, mock_err):
+    def test_expires_today_warns_returns_1(self, mock_err):
         today = datetime.date.today().isoformat()
         with patch.dict(os.environ, {"GH_TOKEN_EXPIRES": today}):
-            cpe.main()
+            result = cpe.main()
+        self.assertEqual(result, 1)
         self.assertIn("EXPIRED", mock_err.getvalue())
 
     @patch("sys.stderr", new_callable=io.StringIO)
-    def test_already_expired_warns(self, mock_err):
+    def test_already_expired_warns_returns_1(self, mock_err):
         with patch.dict(os.environ, {"GH_TOKEN_EXPIRES": "2020-01-01"}):
-            cpe.main()
+            result = cpe.main()
+        self.assertEqual(result, 1)
         self.assertIn("EXPIRED", mock_err.getvalue())
 
-    def test_once_per_day_guard(self):
+    def test_once_per_day_guard_returns_0(self):
         soon = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
         with patch.dict(os.environ, {"GH_TOKEN_EXPIRES": soon}):
-            cpe.main()
+            first = cpe.main()
+            self.assertEqual(first, 0)
         with patch.dict(os.environ, {"GH_TOKEN_EXPIRES": soon}):
             with patch("sys.stderr", new_callable=io.StringIO) as mock_err:
-                cpe.main()
+                second = cpe.main()
+        self.assertEqual(second, 0)
         self.assertEqual(mock_err.getvalue(), "")
 
-    def test_invalid_date_silent(self):
+    def test_invalid_date_returns_2(self):
         with patch.dict(os.environ, {"GH_TOKEN_EXPIRES": "not-a-date"}):
-            cpe.main()
+            self.assertEqual(cpe.main(), 2)
 
     @patch("sys.stderr", new_callable=io.StringIO)
-    def test_exactly_14_days_warns(self, mock_err):
+    def test_exactly_14_days_warns_returns_0(self, mock_err):
         boundary = (datetime.date.today() + datetime.timedelta(days=14)).isoformat()
         with patch.dict(os.environ, {"GH_TOKEN_EXPIRES": boundary}):
-            cpe.main()
+            result = cpe.main()
+        self.assertEqual(result, 0)
         self.assertIn("14 day", mock_err.getvalue())
 
-    def test_exactly_15_days_silent(self):
+    def test_exactly_15_days_returns_0(self):
         safe = (datetime.date.today() + datetime.timedelta(days=15)).isoformat()
         with patch.dict(os.environ, {"GH_TOKEN_EXPIRES": safe}):
-            cpe.main()
+            self.assertEqual(cpe.main(), 0)
 
     @patch("sys.stderr", new_callable=io.StringIO)
-    def test_singular_day_wording(self, mock_err):
+    def test_singular_day_wording_returns_0(self, mock_err):
         tomorrow = (datetime.date.today() + datetime.timedelta(days=1)).isoformat()
         with patch.dict(os.environ, {"GH_TOKEN_EXPIRES": tomorrow}):
-            cpe.main()
+            result = cpe.main()
+        self.assertEqual(result, 0)
         self.assertIn("1 day remaining", mock_err.getvalue())
         self.assertNotIn("1 days", mock_err.getvalue())
 
-    def test_per_project_isolation(self):
+    def test_per_project_isolation_returns_0(self):
         soon = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
 
         dir_a = os.path.join(self.tmpdir, "project_a")
@@ -804,58 +821,58 @@ class TestCheckPatExpiryMain(unittest.TestCase):
 
         os.chdir(dir_a)
         with patch.dict(os.environ, {"GH_TOKEN_EXPIRES": soon}):
-            cpe.main()
+            self.assertEqual(cpe.main(), 0)
 
         os.chdir(dir_b)
         with patch.dict(os.environ, {"GH_TOKEN_EXPIRES": soon}):
             with patch("sys.stderr", new_callable=io.StringIO) as mock_err:
-                cpe.main()
+                self.assertEqual(cpe.main(), 0)
         self.assertIn("expires on", mock_err.getvalue())
 
     @patch("sys.stderr", new_callable=io.StringIO)
-    def test_reads_from_env_file_fallback(self, mock_err):
+    def test_reads_from_env_file_fallback_returns_0(self, mock_err):
         soon = (datetime.date.today() + datetime.timedelta(days=5)).isoformat()
         with open(os.path.join(self.tmpdir, ".env"), "w") as f:
             f.write(f"GH_TOKEN_EXPIRES={soon}\n")
         with patch.dict(os.environ, {}, clear=True):
-            cpe.main()
+            self.assertEqual(cpe.main(), 0)
         self.assertIn("expires on", mock_err.getvalue())
 
     @patch("sys.stderr", new_callable=io.StringIO)
-    def test_env_var_takes_precedence_over_file(self, mock_err):
+    def test_env_var_takes_precedence_over_file_returns_0(self, mock_err):
         soon = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
         far = "2099-12-31"
         with open(os.path.join(self.tmpdir, ".env"), "w") as f:
             f.write(f"GH_TOKEN_EXPIRES={far}\n")
         with patch.dict(os.environ, {"GH_TOKEN_EXPIRES": soon}):
-            cpe.main()
+            self.assertEqual(cpe.main(), 0)
         self.assertIn("expires on", mock_err.getvalue())
 
     @patch("sys.stderr", new_callable=io.StringIO)
-    def test_whitespace_in_env_value(self, mock_err):
+    def test_whitespace_in_env_value_returns_0(self, mock_err):
         soon = (datetime.date.today() + datetime.timedelta(days=5)).isoformat()
         with open(os.path.join(self.tmpdir, ".env"), "w") as f:
             f.write(f"GH_TOKEN_EXPIRES=  {soon}  \n")
         with patch.dict(os.environ, {}, clear=True):
-            cpe.main()
+            self.assertEqual(cpe.main(), 0)
         self.assertIn("expires on", mock_err.getvalue())
 
     @patch("sys.stderr", new_callable=io.StringIO)
-    def test_multiple_values_in_env_file(self, mock_err):
+    def test_multiple_values_in_env_file_returns_0(self, mock_err):
         soon = (datetime.date.today() + datetime.timedelta(days=5)).isoformat()
         with open(os.path.join(self.tmpdir, ".env"), "w") as f:
             f.write(f"GH_TOKEN=tok123\nGH_TOKEN_EXPIRES={soon}\nGITHUB_TOKEN=tok123\n")
         with patch.dict(os.environ, {}, clear=True):
-            cpe.main()
+            self.assertEqual(cpe.main(), 0)
         self.assertIn("expires on", mock_err.getvalue())
 
-    def test_empty_string_env_var_falls_back_to_file(self):
+    def test_empty_string_env_var_falls_back_to_file_returns_0(self):
         soon = (datetime.date.today() + datetime.timedelta(days=5)).isoformat()
         with open(os.path.join(self.tmpdir, ".env"), "w") as f:
             f.write(f"GH_TOKEN_EXPIRES={soon}\n")
         with patch.dict(os.environ, {"GH_TOKEN_EXPIRES": ""}, clear=False):
             with patch("sys.stderr", new_callable=io.StringIO) as mock_err:
-                cpe.main()
+                self.assertEqual(cpe.main(), 0)
         self.assertIn("expires on", mock_err.getvalue())
 
 

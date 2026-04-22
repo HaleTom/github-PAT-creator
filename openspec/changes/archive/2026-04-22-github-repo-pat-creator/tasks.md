@@ -103,9 +103,9 @@ Create `check-pat-expiry.py`:
 - Read `GH_TOKEN_EXPIRES` from `.env` in CWD (or `GH_TOKEN_EXPIRES` env var if set)
 - Parse the ISO date, compare with today
 - If within 14 days (inclusive), print warning: `⚠ GH_TOKEN expires on {date} ({N} days remaining). Run create-repo-pat.py to renew.`
-- Once-per-day per-project guard: check `~/.cache/pat-expiry-warned/{project}-{today}` — if exists, skip; else warn and create it; project = basename of CWD
-- Returns silently (no `sys.exit`) for all non-warning paths
-- If `GH_TOKEN_EXPIRES` missing or unparseable, silently exit
+- Once-per-day per-project guard: check `$XDG_CACHE_HOME/pat-expiry-warned/{project}-{today}` (default `~/.cache/pat-expiry-warned/`) — if exists, skip; else warn and create it; project = basename of CWD
+- Returns exit code explicitly: 0 = nominal/warning, 1 = token expired, 2 = unparseable date
+- If `GH_TOKEN_EXPIRES` missing or unparseable, return exit code 2
 - If `GH_TOKEN_EXPIRES=` with empty value in `.env`, treat as missing (return None)
 - Auto-run via mise's native `[hooks] cd` feature (no shell profile hacking)
 

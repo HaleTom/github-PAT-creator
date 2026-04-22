@@ -137,11 +137,12 @@ A companion script `check-pat-expiry.py` is designed to be called automatically:
 - Reads `GH_TOKEN_EXPIRES` from env var, falling back to `.env` file
 - Empty `GH_TOKEN_EXPIRES=` values (no date after `=`) are treated as missing
 - If the date is within 14 days of today (inclusive), prints a warning to stderr
-- Uses a once-per-day per-project guard file: `~/.cache/pat-expiry-warned/<project>-<date>`
+- Uses a once-per-day per-project guard file: `$XDG_CACHE_HOME/pat-expiry-warned/<project>-<date>` (default `~/.cache/pat-expiry-warned/`)
   - If the guard file exists for today, skip the warning (already warned today)
   - If not, print the warning and create the guard file
-- Returns silently for all non-warning paths (never blocks shell startup)
-- If `GH_TOKEN_EXPIRES` is missing or unparseable, silently skip
+- Returns exit codes explicitly: 0 = nominal/warning, 1 = token expired, 2 = unparseable date
+- If `GH_TOKEN_EXPIRES` is missing, silently skip (exit 0)
+- If `GH_TOKEN_EXPIRES` is unparseable, return exit code 2
 
 Integration with `mise.toml` via native hooks (no shell profile changes):
 ```toml
